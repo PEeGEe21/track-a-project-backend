@@ -9262,6 +9262,44 @@
         }
       }
     },
+    "/api/status/{projectId}/order": {
+      "put": {
+        "operationId": "Status_reorderStatuses",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "x-organization-id",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderStatusesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/api/status": {
       "post": {
         "operationId": "Status_createProjectTask",
@@ -20580,6 +20618,24 @@
       "EffectiveRecurrenceChangeDto": {
         "type": "object",
         "properties": {}
+      },
+      "ReorderStatusesDto": {
+        "type": "object",
+        "properties": {
+          "statusIds": {
+            "type": "array",
+            "description": "All project status IDs in their desired board order.",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "statusIds"
+        ]
       },
       "UpdateStatusDto": {
         "type": "object",

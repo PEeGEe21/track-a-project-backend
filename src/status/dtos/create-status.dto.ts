@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import {
   ArrayNotEmpty,
   ArrayUnique,
@@ -56,6 +57,13 @@ export class UpdateStatusDto {
 }
 
 export class ReorderStatusesDto {
+  @ApiProperty({
+    description: 'All project status IDs in their desired board order.',
+    type: 'array',
+    items: { type: 'integer', minimum: 1 },
+    minItems: 1,
+    uniqueItems: true,
+  })
   @IsArray()
   @ArrayNotEmpty()
   @ArrayUnique()
