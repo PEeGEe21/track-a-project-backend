@@ -94,35 +94,46 @@ export class SupabaseStorageService implements StorageService {
    * Upload file to Supabase Storage
    */
   async uploadFile(file: MulterFile, path: string): Promise<string> {
-    try {
-      this.assertEnabled();
+    this.assertEnabled();
 
-      const { data, error } = await this.supabase.storage
-        .from(this.bucketName)
-        .upload(path, file.buffer, {
-          contentType: file.mimetype,
-          upsert: false, // Set to true if you want to overwrite existing files
-        });
+    const { error } = await this.supabase.storage
+      .from(this.bucketName)
+      .upload(path, file.buffer, {
+        contentType: file.mimetype || 'application/octet-stream',
+        upsert: false,
+      });
 
-      if (error) {
+    if (error) {
+      const underlyingError =
+        'originalError' in error ? error.originalError : error;
+      const cause =
+        underlyingError instanceof Error ? underlyingError.cause : undefined;
+      const code =
+        cause && typeof cause === 'object' && 'code' in cause &&
+        typeof cause.code === 'string'
+          ? cause.code
+          : undefined;
+      AppLogger.error('SupabaseStorageService', 'Resource upload failed', {
+        errorName: error.name,
+        ...(code && { code }),
+      });
+
+      if (underlyingError instanceof TypeError) {
         throw new HttpException(
-          `Failed to upload file: ${error.message}`,
-          HttpStatus.INTERNAL_SERVER_ERROR,
+          'File storage is temporarily unreachable. Try uploading again.',
+          HttpStatus.SERVICE_UNAVAILABLE,
         );
       }
-
-      // Get public URL
-      const { data: urlData } = this.supabase.storage
-        .from(this.bucketName)
-        .getPublicUrl(path);
-
-      return urlData.publicUrl;
-    } catch (error) {
       throw new HttpException(
         `Failed to upload file: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+
+    const { data } = this.supabase.storage
+      .from(this.bucketName)
+      .getPublicUrl(path);
+    return data.publicUrl;
   }
 
   /**

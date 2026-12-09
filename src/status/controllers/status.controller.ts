@@ -11,7 +11,7 @@ import {
   Headers,
   UseGuards,
 } from '@nestjs/common';
-import { CreateStatusDto, UpdateStatusDto } from '../dtos/create-status.dto';
+import { CreateStatusDto, ReorderStatusesDto, UpdateStatusDto } from '../dtos/create-status.dto';
 import { StatusService } from '../services/status.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { OrganizationAccessGuard } from 'src/common/guards/organization_access.guard';
@@ -36,6 +36,21 @@ export class StatusController {
   @Get(':id')
   getProject(@Param('id', ParseIntPipe) id: number) {
     return this.statusService.getTaskById(id);
+  }
+
+  @Put(':projectId/order')
+  reorderStatuses(
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Body() dto: ReorderStatusesDto,
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+  ) {
+    return this.statusService.reorderStatuses(
+      projectId,
+      dto.statusIds,
+      req.user,
+      organizationId,
+    );
   }
 
   @Put(':id')

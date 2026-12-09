@@ -1,5 +1,9 @@
 import {
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
+  Min,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -49,4 +53,13 @@ export class UpdateStatusDto {
   @IsOptional()
   @IsBoolean()
   isTerminal?: boolean;
+}
+
+export class ReorderStatusesDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  statusIds: number[];
 }

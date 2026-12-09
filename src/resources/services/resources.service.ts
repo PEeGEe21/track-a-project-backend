@@ -295,6 +295,7 @@ export class ResourcesService {
         resource: savedResource,
       };
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(
         `Failed to upload file: ${error.message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,

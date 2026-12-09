@@ -159,6 +159,52 @@ export class StatusService {
     return res;
   }
 
+  async reorderStatuses(
+    projectId: number,
+    statusIds: number[],
+    user: any,
+    organizationId: string,
+  ) {
+    await this.authorizationService.assertProjectPermission(
+      user,
+      organizationId,
+      projectId,
+      ProjectPermission.EDIT,
+    );
+
+    return this.statusRepository.manager.transaction(async (manager) => {
+      const project = await manager.findOne(Project, {
+        where: { id: projectId, organization_id: organizationId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!project) {
+        throw new HttpException('Project not found', HttpStatus.NOT_FOUND);
+      }
+
+      const statuses = await manager.find(Status, {
+        where: { project: { id: project.id } },
+      });
+      const positions = new Map(statusIds.map((id, index) => [id, index]));
+      if (
+        positions.size !== statuses.length ||
+        statuses.some((status) => !positions.has(status.id))
+      ) {
+        throw new HttpException(
+          'The board statuses changed. Refresh and try again.',
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      for (const status of statuses) {
+        const position = positions.get(status.id)!;
+        if (status.tabId !== position) {
+          await manager.update(Status, status.id, { tabId: position });
+        }
+      }
+      return { success: true, message: 'Status order updated' };
+    });
+  }
+
   async updateStatus(
     id: number,
     updateStatusDetails: CreateStatusParams,
@@ -325,64 +371,64 @@ export class StatusService {
           HttpStatus.BAD_REQUEST,
         );
 
-      let existingProject = null;
+      const projectId = CreateStatusDetails.projectId;
+      await this.authorizationService.assertProjectPermission(
+        user,
+        organizationId,
+        projectId,
+        ProjectPermission.EDIT,
+      );
 
-      if (CreateStatusDetails.projectId) {
-        await this.authorizationService.assertProjectPermission(
-          user,
-          organizationId,
-          CreateStatusDetails.projectId,
-          ProjectPermission.EDIT,
-        );
-        existingProject = await this.projectRepository.findOne({
+      return await this.statusRepository.manager.transaction(async (manager) => {
+        const project = await manager.findOne(Project, {
+          where: { id: projectId, organization_id: organizationId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!project) {
+          throw new HttpException('Project not found', HttpStatus.NOT_FOUND);
+        }
+
+        const statuses = manager.getRepository(Status);
+        const existingStatus = await statuses.findOne({
           where: {
-            id: CreateStatusDetails.projectId,
-            organization_id: organizationId,
+            title: CreateStatusDetails.title,
+            user: { id: foundUser.id },
+            project: { id: project.id },
           },
         });
-      }
+        if (existingStatus) {
+          return { error: 'error', message: 'Status already exists' };
+        }
 
-      const existingStatus = await this.statusRepository.findOne({
-        where: {
-          title: CreateStatusDetails.title,
+        const lastStatus = await statuses.findOne({
+          where: { project: { id: project.id } },
+          order: { tabId: 'DESC' },
+        });
+        const savedStatus = await statuses.save(statuses.create({
+          ...CreateStatusDetails,
+          color: '#008080',
           user: foundUser,
-          project: existingProject,
-        },
-      });
-      if (existingStatus) {
-        const res = {
-          error: 'error',
-          message: 'Status already exists',
+          project,
+          organization_id: organizationId,
+          tabId: (lastStatus?.tabId ?? -1) + 1,
+          isTerminal: CreateStatusDetails.isTerminal ?? false,
+        }));
+
+        return {
+          success: true,
+          message: 'Status created successfully',
+          data: {
+            id: savedStatus.id,
+            title: savedStatus.title,
+            description: savedStatus.description,
+            tabId: savedStatus.tabId,
+            isTerminal: savedStatus.isTerminal,
+            tasks: [],
+          },
         };
-
-        return res;
-      }
-
-      const payload = {
-        ...CreateStatusDetails,
-        color: '#008080',
-        user: foundUser,
-        project: existingProject,
-        tabId: CreateStatusDetails.tabId ?? 0,
-        isTerminal: CreateStatusDetails.isTerminal ?? false,
-      };
-
-      const newStatus = this.statusRepository.create(payload);
-
-      const savedStatus = await this.statusRepository.save(newStatus);
-
-      return {
-        success: true,
-        message: 'Status created successfully',
-        data: {
-          id: savedStatus.id,
-          title: savedStatus.title,
-          description: savedStatus.description,
-          isTerminal: savedStatus.isTerminal,
-          tasks: [],
-        },
-      };
+      });
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       // Handle database or other errors during save
       throw new HttpException(
         'Error creating status',
