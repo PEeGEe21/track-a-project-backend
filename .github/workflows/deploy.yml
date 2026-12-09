@@ -58,12 +58,16 @@ jobs:
           }
       - name: Validate Universal Intake deployment configuration
         run: |
-          test -n "$INBOUND_EMAIL_DOMAIN" || { echo "INBOUND_EMAIL_DOMAIN repository/environment variable is required"; exit 1; }
-          test -n "$SENDGRID_INBOUND_ACCESS_TOKEN" || { echo "SENDGRID_INBOUND_ACCESS_TOKEN environment secret is required"; exit 1; }
           test -n "$WEBHOOK_SECRET_ENCRYPTION_KEY" || { echo "WEBHOOK_SECRET_ENCRYPTION_KEY environment secret is required"; exit 1; }
-          case "$INBOUND_EMAIL_DOMAIN" in
-            *://*|*/*|*@*|.*|*.) echo "INBOUND_EMAIL_DOMAIN must be a bare DNS name"; exit 1 ;;
-          esac
+
+          # Inbound email is optional. Validate the full configuration when either value is set.
+          if [ -n "$INBOUND_EMAIL_DOMAIN" ] || [ -n "$SENDGRID_INBOUND_ACCESS_TOKEN" ]; then
+            test -n "$INBOUND_EMAIL_DOMAIN" || { echo "INBOUND_EMAIL_DOMAIN is required when the SendGrid inbound token is configured"; exit 1; }
+            test -n "$SENDGRID_INBOUND_ACCESS_TOKEN" || { echo "SENDGRID_INBOUND_ACCESS_TOKEN is required when an inbound domain is configured"; exit 1; }
+            case "$INBOUND_EMAIL_DOMAIN" in
+              *://*|*/*|*@*|.*|*.) echo "INBOUND_EMAIL_DOMAIN must be a bare DNS name"; exit 1 ;;
+            esac
+          fi
       - name: Trigger hosting provider deployment
         env:
           DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
