@@ -99,16 +99,22 @@ export class HuggingFaceTextGenerationProvider
       const upstreamCode = String(
         body?.error?.code ?? body?.error?.type ?? 'provider_error',
       );
-      const errorCode =
-        response.status === 429
-          ? upstreamCode === 'insufficient_quota' ||
-            upstreamCode === 'payment_required'
-            ? 'provider_quota_exceeded'
-            : 'provider_rate_limit_exceeded'
+      const quotaExceeded =
+        response.status === 402 ||
+        (response.status === 429 &&
+          ['insufficient_quota', 'payment_required'].includes(upstreamCode));
+      const errorCode = quotaExceeded
+        ? 'provider_quota_exceeded'
+        : response.status === 429
+          ? 'provider_rate_limit_exceeded'
           : 'provider_request_failed';
       const retryAfter = Number(response.headers.get('retry-after'));
       throw new TextGenerationProviderError(
-        response.status === 429 ? 429 : response.status >= 500 ? 503 : 502,
+        quotaExceeded || response.status === 429
+          ? response.status
+          : response.status >= 500
+            ? 503
+            : 502,
         errorCode,
         response.headers.get('x-request-id') ?? undefined,
         Number.isFinite(retryAfter) ? retryAfter : undefined,

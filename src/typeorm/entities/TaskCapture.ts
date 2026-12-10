@@ -1,0 +1,55 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+import { Organization } from './Organization';
+import { Project } from './Project';
+
+export const TASK_CAPTURE_SOURCES = ['comment', 'meeting_transcript'] as const;
+export type TaskCaptureSource = (typeof TASK_CAPTURE_SOURCES)[number];
+
+@Entity('task_captures')
+@Index(
+  'UQ_task_capture_delivery',
+  ['organization_id', 'project_id', 'source', 'idempotency_key'],
+  { unique: true },
+)
+@Index('IDX_task_capture_project_created', ['project_id', 'created_at'])
+export class TaskCapture {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'uuid' })
+  organization_id: string;
+
+  @ManyToOne(() => Organization, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'organization_id' })
+  organization: Organization;
+
+  @Column({ type: 'int' })
+  project_id: number;
+
+  @ManyToOne(() => Project, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'project_id' })
+  project: Project;
+
+  @Column({ type: 'enum', enum: TASK_CAPTURE_SOURCES })
+  source: TaskCaptureSource;
+
+  @Column({ length: 255 })
+  source_record_id: string;
+
+  @Column({ length: 255 })
+  idempotency_key: string;
+
+  @Column({ type: 'datetime' })
+  occurred_at: Date;
+
+  @CreateDateColumn({ type: 'datetime', precision: 6 })
+  created_at: Date;
+}

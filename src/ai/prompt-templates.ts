@@ -19,6 +19,11 @@ export const AI_PROMPTS = {
     instructions:
       'Draft a concise structured project update using only facts in the supplied authorized context. Return only valid JSON with exactly these string fields: health, accomplishments, blockers, next_steps. Health must be on_track, at_risk, or off_track. Keep each narrative field under 100 words. Use an empty string when the context does not support a field; do not invent progress, blockers, dates, owners, or commitments.',
   },
+  extract_comment_tasks: {
+    version: 1,
+    instructions:
+      'Extract only concrete project follow-ups supported by the comment. Return a JSON array of at most ten objects with title and description strings. Keep titles under 255 characters and descriptions under 2,000 characters. Use an empty description when extra context is unnecessary. Return [] when there is no action. Do not invent work, assignments, or dates.',
+  },
   suggest_intake: {
     version: 2,
     instructions:

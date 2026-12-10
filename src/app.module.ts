@@ -118,6 +118,8 @@ import { UserProjectSidebarPin } from './typeorm/entities/UserProjectSidebarPin'
 import { SidebarProjectsModule } from './sidebar-projects/sidebar-projects.module';
 import { AiRequestAudit } from './typeorm/entities/AiRequestAudit';
 import { IntakeAiSuggestion } from './typeorm/entities/IntakeAiSuggestion';
+import { TaskCapture } from './typeorm/entities/TaskCapture';
+import { TaskCaptureDraft } from './typeorm/entities/TaskCaptureDraft';
 import { SignupEmailVerification } from './typeorm/entities/SignupEmailVerification';
 import { AiModule } from './ai/ai.module';
 import { DataLifecycleEvent } from './typeorm/entities/DataLifecycleEvent';
@@ -255,6 +257,8 @@ import { GithubModule } from './github/github.module';
             IntakeEmailAddress,
             IntakeEmailAttachment,
             IntakeAiSuggestion,
+            TaskCapture,
+            TaskCaptureDraft,
             SignupEmailVerification,
             TaskDeadlineReminder,
             OrganizationSettings,

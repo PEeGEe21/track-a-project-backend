@@ -2336,6 +2336,10 @@ export class TasksService {
     payload: any,
     user: any,
     organizationId: string,
+    persist?: (
+      manager: EntityManager,
+      create: () => Promise<Task>,
+    ) => Promise<{ task: Task; created: boolean }>,
   ): Promise<any> {
     await this.authorizationService.assertProjectPermission(
       user,
@@ -2472,7 +2476,7 @@ export class TasksService {
 
       // console.log(newTask, 'project')
 
-      const savedTask = await this.dataSource.transaction(async (manager) => {
+      const saveTask = async (manager: EntityManager) => {
         const task = await manager.getRepository(Task).save(newTask);
         if (customFieldsAvailable) {
           await this.customFieldsService.setTaskValuesInTransaction(
@@ -2519,9 +2523,15 @@ export class TasksService {
             after: this.taskAuditChanges(task),
           });
         return task;
-      });
+      };
+      const { task: savedTask, created } = await this.dataSource.transaction(
+        async (manager) =>
+          persist
+            ? persist(manager, () => saveTask(manager))
+            : { task: await saveTask(manager), created: true },
+      );
 
-      for (const assignee of initialAssignees) {
+      for (const assignee of created ? initialAssignees : []) {
         await this.notificationService.createNotification(
           userFound,
           {
@@ -2535,18 +2545,20 @@ export class TasksService {
         );
       }
 
-      await this.projectActivitiesService.createActivity({
-        organization_id: organizationId,
-        projectId: project.id,
-        userId: userFound.id,
-        activityType: ActivityType.TASK_CREATED,
-        description: `${userFound.fullName} created a task: ${
-          savedTask.title ?? ''
-        }`,
-        entityType: 'task',
-        entityId: savedTask.id,
-        metadata: { taskTitle: savedTask.title ?? '' },
-      });
+      if (created) {
+        await this.projectActivitiesService.createActivity({
+          organization_id: organizationId,
+          projectId: project.id,
+          userId: userFound.id,
+          activityType: ActivityType.TASK_CREATED,
+          description: `${userFound.fullName} created a task: ${
+            savedTask.title ?? ''
+          }`,
+          entityType: 'task',
+          entityId: savedTask.id,
+          metadata: { taskTitle: savedTask.title ?? '' },
+        });
+      }
 
       // console.log(savedTask, 'savedtask')
       const customFields = customFieldsAvailable

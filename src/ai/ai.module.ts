@@ -26,6 +26,8 @@ import { AiIntakeMatchingContextService } from './ai-intake-matching-context.ser
 import { ProjectPeer } from 'src/typeorm/entities/ProjectPeer';
 import { Category } from 'src/typeorm/entities/Category';
 import { AuditLog } from 'src/typeorm/entities/AuditLog';
+import { TasksModule } from 'src/tasks/tasks.module';
+import { CommentTaskCaptureService } from './comment-task-capture.service';
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -41,12 +43,14 @@ import { AuditLog } from 'src/typeorm/entities/AuditLog';
       Category,
       AuditLog,
     ]),
+    TasksModule,
     EntitlementsModule,
     AuthorizationModule,
   ],
   controllers: [AiController],
   providers: [
     AiAssistanceService,
+    CommentTaskCaptureService,
     AiGovernanceService,
     OpenAiTextGenerationProvider,
     HuggingFaceTextGenerationProvider,

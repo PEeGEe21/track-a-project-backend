@@ -58,6 +58,27 @@ describe('HuggingFaceTextGenerationProvider', () => {
     });
   });
 
+  it('reports exhausted inference credits when the router responds with 402', async () => {
+    process.env.HF_TOKEN = 'hf_server_only';
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Purchase pre-paid credits' }), {
+        status: 402,
+      }),
+    );
+
+    await expect(
+      new HuggingFaceTextGenerationProvider().generate({
+        model: 'test-model',
+        instructions: 'instructions',
+        input: 'workspace text',
+        timeoutMs: 1000,
+      }),
+    ).rejects.toMatchObject({
+      status: 402,
+      errorCode: 'provider_quota_exceeded',
+    });
+  });
+
   it('retries one transient connection timeout', async () => {
     process.env.HF_TOKEN = 'hf_server_only';
     const timeout = Object.assign(new TypeError('fetch failed'), {

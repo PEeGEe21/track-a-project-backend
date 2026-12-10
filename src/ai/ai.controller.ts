@@ -20,6 +20,8 @@ import { CreateAiAssistanceDto } from './dto/create-ai-assistance.dto';
 import { ReviewIntakeSuggestionDto } from './dto/review-intake-suggestion.dto';
 import { IntakeAiSuggestionsService } from './intake-ai-suggestions.service';
 import { ApplyIntakeSuggestionDto } from './dto/apply-intake-suggestion.dto';
+import { ReviewCommentTaskDraftDto } from './dto/review-comment-task-draft.dto';
+import { CommentTaskCaptureService } from './comment-task-capture.service';
 @Controller('ai')
 @UseGuards(JwtAuthGuard, OrganizationAccessGuard, CapabilityGuard)
 @RequireCapability(CapabilityKey.AI_ASSISTANCE)
@@ -27,7 +29,49 @@ export class AiController {
   constructor(
     private ai: AiAssistanceService,
     private intakeSuggestions: IntakeAiSuggestionsService,
+    private commentCapture: CommentTaskCaptureService,
   ) {}
+
+  @Get('projects/:projectId/comment-task-drafts')
+  listCommentTaskDrafts(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+  ) {
+    return this.commentCapture.list(req.user, organizationId, projectId);
+  }
+
+  @Post('projects/:projectId/comments/:commentId/task-drafts')
+  generateCommentTaskDrafts(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('commentId', ParseUUIDPipe) commentId: string,
+  ) {
+    return this.commentCapture.generate(
+      req.user,
+      organizationId,
+      projectId,
+      commentId,
+    );
+  }
+
+  @Post('projects/:projectId/comment-task-drafts/:draftId/review')
+  reviewCommentTaskDraft(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('draftId', ParseUUIDPipe) draftId: string,
+    @Body() dto: ReviewCommentTaskDraftDto,
+  ) {
+    return this.commentCapture.review(
+      req.user,
+      organizationId,
+      projectId,
+      draftId,
+      dto,
+    );
+  }
 
   @Get('projects/:projectId/intake/events/:eventId/suggestions')
   listIntakeSuggestions(
