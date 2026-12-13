@@ -118,6 +118,7 @@ export class AiGovernanceService {
       status: 'succeeded' | 'failed';
       outputSize?: number;
       model?: string;
+      provider?: string;
       errorCode?: string;
       estimatedCost?: number;
     },
@@ -126,6 +127,7 @@ export class AiGovernanceService {
       status: outcome.status,
       output_size: outcome.outputSize ?? 0,
       model: outcome.model ?? audit.model,
+      provider: outcome.provider ?? audit.provider,
       error_code: outcome.errorCode ?? null,
       estimated_cost: outcome.estimatedCost ?? null,
       latency_ms: Date.now() - startedAt,

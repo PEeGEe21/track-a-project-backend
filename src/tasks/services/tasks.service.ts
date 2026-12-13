@@ -2338,7 +2338,7 @@ export class TasksService {
     organizationId: string,
     persist?: (
       manager: EntityManager,
-      create: () => Promise<Task>,
+      create: (reviewedAssignees?: User[]) => Promise<Task>,
     ) => Promise<{ task: Task; created: boolean }>,
   ): Promise<any> {
     await this.authorizationService.assertProjectPermission(
@@ -2476,7 +2476,11 @@ export class TasksService {
 
       // console.log(newTask, 'project')
 
-      const saveTask = async (manager: EntityManager) => {
+      const saveTask = async (
+        manager: EntityManager,
+        reviewedAssignees?: User[],
+      ) => {
+        if (reviewedAssignees) newTask.assignees = reviewedAssignees;
         const task = await manager.getRepository(Task).save(newTask);
         if (customFieldsAvailable) {
           await this.customFieldsService.setTaskValuesInTransaction(
@@ -2527,11 +2531,13 @@ export class TasksService {
       const { task: savedTask, created } = await this.dataSource.transaction(
         async (manager) =>
           persist
-            ? persist(manager, () => saveTask(manager))
+            ? persist(manager, (reviewedAssignees) =>
+                saveTask(manager, reviewedAssignees),
+              )
             : { task: await saveTask(manager), created: true },
       );
 
-      for (const assignee of created ? initialAssignees : []) {
+      for (const assignee of created ? (savedTask.assignees ?? initialAssignees) : []) {
         await this.notificationService.createNotification(
           userFound,
           {

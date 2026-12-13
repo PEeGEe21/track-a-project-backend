@@ -7,9 +7,13 @@ import {
   ParseUUIDPipe,
   Get,
   Post,
+  DefaultValuePipe,
+  ParseBoolPipe,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { OrganizationAccessGuard } from 'src/common/guards/organization_access.guard';
 import { RequireCapability } from 'src/entitlements/decorators/require-capability.decorator';
@@ -20,8 +24,16 @@ import { CreateAiAssistanceDto } from './dto/create-ai-assistance.dto';
 import { ReviewIntakeSuggestionDto } from './dto/review-intake-suggestion.dto';
 import { IntakeAiSuggestionsService } from './intake-ai-suggestions.service';
 import { ApplyIntakeSuggestionDto } from './dto/apply-intake-suggestion.dto';
-import { ReviewCommentTaskDraftDto } from './dto/review-comment-task-draft.dto';
+import {
+  CreateSelectedTaskDraftsDto,
+  ReviewCommentTaskDraftDto,
+} from './dto/review-comment-task-draft.dto';
 import { CommentTaskCaptureService } from './comment-task-capture.service';
+import { ImportMeetingTranscriptDto } from './dto/import-meeting-transcript.dto';
+import {
+  ImportNotetakerDraftsDto,
+  SendMeetingNotetakerDto,
+} from './dto/send-meeting-notetaker.dto';
 @Controller('ai')
 @UseGuards(JwtAuthGuard, OrganizationAccessGuard, CapabilityGuard)
 @RequireCapability(CapabilityKey.AI_ASSISTANCE)
@@ -32,13 +44,29 @@ export class AiController {
     private commentCapture: CommentTaskCaptureService,
   ) {}
 
-  @Get('projects/:projectId/comment-task-drafts')
-  listCommentTaskDrafts(
+  @ApiQuery({
+    name: 'captureId',
+    required: false,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @Get([
+    'projects/:projectId/task-drafts',
+    'projects/:projectId/comment-task-drafts',
+  ])
+  listTaskDrafts(
     @Req() req: any,
     @Headers('x-organization-id') organizationId: string,
     @Param('projectId', ParseIntPipe) projectId: number,
+    @Query('captureId', new ParseUUIDPipe({ optional: true }))
+    captureId?: string,
   ) {
-    return this.commentCapture.list(req.user, organizationId, projectId);
+    return this.commentCapture.list(
+      req.user,
+      organizationId,
+      projectId,
+      req.route.path.endsWith('/comment-task-drafts') ? 'comment' : undefined,
+      captureId,
+    );
   }
 
   @Post('projects/:projectId/comments/:commentId/task-drafts')
@@ -56,8 +84,188 @@ export class AiController {
     );
   }
 
-  @Post('projects/:projectId/comment-task-drafts/:draftId/review')
-  reviewCommentTaskDraft(
+  @Get('projects/:projectId/meeting-transcripts')
+  listMeetingCaptures(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+  ) {
+    return this.commentCapture.listMeetingCaptures(
+      req.user,
+      organizationId,
+      projectId,
+    );
+  }
+
+  @ApiQuery({
+    name: 'mine',
+    required: false,
+    schema: { type: 'boolean', default: false },
+  })
+  @ApiQuery({
+    name: 'before',
+    required: false,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @Get('projects/:projectId/meeting-history')
+  listMeetingHistory(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Query('mine', new DefaultValuePipe(false), ParseBoolPipe) mine: boolean,
+    @Query('before', new ParseUUIDPipe({ optional: true })) before?: string,
+  ) {
+    return this.commentCapture.listMeetingHistory(
+      req.user,
+      organizationId,
+      projectId,
+      mine,
+      before,
+    );
+  }
+
+  @Get('projects/:projectId/meeting-transcripts/:captureId')
+  getMeetingCaptureTranscript(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('captureId', ParseUUIDPipe) captureId: string,
+  ) {
+    return this.commentCapture.getMeetingCaptureTranscript(
+      req.user,
+      organizationId,
+      projectId,
+      captureId,
+    );
+  }
+
+  @Post('projects/:projectId/meeting-transcripts/task-drafts')
+  importMeetingTranscript(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Headers('x-google-meet-access-token') accessToken: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Body() dto: ImportMeetingTranscriptDto,
+  ) {
+    return this.commentCapture.importMeetingTranscript(
+      req.user,
+      organizationId,
+      projectId,
+      dto.resource,
+      accessToken,
+    );
+  }
+
+  @Get('projects/:projectId/meeting-notetaker')
+  getPendingNotetaker(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+  ) {
+    return this.commentCapture.getPendingNotetaker(
+      req.user,
+      organizationId,
+      projectId,
+    );
+  }
+
+  @Post('projects/:projectId/meeting-notetaker')
+  sendMeetingNotetaker(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Body() dto: SendMeetingNotetakerDto,
+  ) {
+    return this.commentCapture.sendMeetingNotetaker(
+      req.user,
+      organizationId,
+      projectId,
+      dto.meetingUrl,
+    );
+  }
+
+  @Post('projects/:projectId/meeting-notetaker/:botId/stop')
+  stopMeetingNotetaker(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('botId', ParseUUIDPipe) botId: string,
+  ) {
+    return this.commentCapture.stopMeetingNotetaker(
+      req.user,
+      organizationId,
+      projectId,
+      botId,
+    );
+  }
+
+  @Post('projects/:projectId/meeting-notetaker/:botId/task-drafts')
+  importNotetakerDrafts(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('botId', ParseUUIDPipe) botId: string,
+    @Body() dto: ImportNotetakerDraftsDto,
+  ) {
+    return this.commentCapture.importNotetakerDrafts(
+      req.user,
+      organizationId,
+      projectId,
+      botId,
+      dto.receipt,
+    );
+  }
+
+  @Post('projects/:projectId/recall-meetings/:botId/task-drafts')
+  importRecallTranscript(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Headers('x-recall-api-key') apiKey: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('botId', ParseUUIDPipe) botId: string,
+  ) {
+    return this.commentCapture.importRecallTranscript(
+      req.user,
+      organizationId,
+      projectId,
+      botId,
+      apiKey,
+    );
+  }
+
+  @Get('projects/:projectId/task-drafts/assignees')
+  listDraftAssignees(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+  ) {
+    return this.commentCapture.listDraftAssignees(
+      req.user,
+      organizationId,
+      projectId,
+    );
+  }
+
+  @Post('projects/:projectId/task-drafts/create-selected')
+  createSelectedDrafts(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Body() dto: CreateSelectedTaskDraftsDto,
+  ) {
+    return this.commentCapture.createSelectedDrafts(
+      req.user,
+      organizationId,
+      projectId,
+      dto,
+    );
+  }
+
+  @Post([
+    'projects/:projectId/task-drafts/:draftId/review',
+    'projects/:projectId/comment-task-drafts/:draftId/review',
+  ])
+  reviewTaskDraft(
     @Req() req: any,
     @Headers('x-organization-id') organizationId: string,
     @Param('projectId', ParseIntPipe) projectId: number,
@@ -70,6 +278,9 @@ export class AiController {
       projectId,
       draftId,
       dto,
+      req.route.path.endsWith('/comment-task-drafts/:draftId/review')
+        ? 'comment'
+        : undefined,
     );
   }
 

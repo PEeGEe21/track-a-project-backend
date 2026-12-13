@@ -94,6 +94,7 @@ import { IntakeEmailAddress } from './typeorm/entities/IntakeEmailAddress';
 import { IntakeEmailAttachment } from './typeorm/entities/IntakeEmailAttachment';
 import { IntakeAiSuggestion } from './typeorm/entities/IntakeAiSuggestion';
 import { TaskCapture } from './typeorm/entities/TaskCapture';
+import { ProjectMeetingNotetaker } from './typeorm/entities/ProjectMeetingNotetaker';
 import { TaskCaptureDraft } from './typeorm/entities/TaskCaptureDraft';
 import { AutomationActor } from './typeorm/entities/AutomationActor';
 import { AutomationRule } from './typeorm/entities/AutomationRule';
@@ -220,6 +221,7 @@ export const AppDataSource = new DataSource({
     IntakeAiSuggestion,
     TaskCapture,
     TaskCaptureDraft,
+    ProjectMeetingNotetaker,
     AutomationActor,
     AutomationRule,
     AutomationRuleVersion,

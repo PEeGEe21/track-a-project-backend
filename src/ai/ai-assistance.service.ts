@@ -118,6 +118,7 @@ export class AiAssistanceService {
       await this.governance.finish(audit, started, {
         status: 'succeeded',
         model: result.model,
+        ...(result.provider ? { provider: result.provider } : {}),
         outputSize: result.text.length,
         estimatedCost,
       });

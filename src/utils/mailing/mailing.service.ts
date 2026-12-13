@@ -93,6 +93,12 @@ export class MailingService implements OnModuleInit, OnModuleDestroy {
     return this.sendEmailDirect(message);
   }
 
+  async sendMeetingRecap(message: Mail.Options) {
+    if ((await this.sendEmailDirect(message)) !== 'success') {
+      throw new Error('Meeting recap email was not accepted by SMTP');
+    }
+  }
+
   private async sendEmailDirect(message): Promise<string> {
     const transport = this.mailTransport();
     const options: Mail.Options = {
@@ -102,6 +108,7 @@ export class MailingService implements OnModuleInit, OnModuleDestroy {
       },
       to: message.to,
       subject: message.subject,
+      messageId: message.messageId,
       text: message.text,
       html: `${message.html}`,
     };

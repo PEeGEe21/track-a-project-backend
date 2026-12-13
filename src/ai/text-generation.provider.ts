@@ -6,6 +6,7 @@ export type TextGenerationRequest = {
 };
 export type TextGenerationResponse = {
   text: string;
+  provider?: string;
   model: string;
   usage?: { inputTokens: number; outputTokens: number };
 };

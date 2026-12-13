@@ -13,6 +13,11 @@ import { Project } from './Project';
 export const TASK_CAPTURE_SOURCES = ['comment', 'meeting_transcript'] as const;
 export type TaskCaptureSource = (typeof TASK_CAPTURE_SOURCES)[number];
 
+export type CapturedTranscriptEntry = {
+  text: string;
+  startTime?: string;
+};
+
 @Entity('task_captures')
 @Index(
   'UQ_task_capture_delivery',
@@ -20,6 +25,13 @@ export type TaskCaptureSource = (typeof TASK_CAPTURE_SOURCES)[number];
   { unique: true },
 )
 @Index('IDX_task_capture_project_created', ['project_id', 'created_at'])
+@Index('IDX_task_capture_meeting_history', [
+  'organization_id',
+  'project_id',
+  'source',
+  'occurred_at',
+  'id',
+])
 export class TaskCapture {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -49,6 +61,12 @@ export class TaskCapture {
 
   @Column({ type: 'datetime' })
   occurred_at: Date;
+
+  @Column({ type: 'bigint', nullable: true, select: false })
+  imported_by_id: number | null;
+
+  @Column({ type: 'json', nullable: true, select: false })
+  transcript_entries: CapturedTranscriptEntry[] | null;
 
   @CreateDateColumn({ type: 'datetime', precision: 6 })
   created_at: Date;

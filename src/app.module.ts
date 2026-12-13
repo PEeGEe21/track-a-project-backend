@@ -119,6 +119,7 @@ import { SidebarProjectsModule } from './sidebar-projects/sidebar-projects.modul
 import { AiRequestAudit } from './typeorm/entities/AiRequestAudit';
 import { IntakeAiSuggestion } from './typeorm/entities/IntakeAiSuggestion';
 import { TaskCapture } from './typeorm/entities/TaskCapture';
+import { ProjectMeetingNotetaker } from './typeorm/entities/ProjectMeetingNotetaker';
 import { TaskCaptureDraft } from './typeorm/entities/TaskCaptureDraft';
 import { SignupEmailVerification } from './typeorm/entities/SignupEmailVerification';
 import { AiModule } from './ai/ai.module';
@@ -259,6 +260,7 @@ import { GithubModule } from './github/github.module';
             IntakeAiSuggestion,
             TaskCapture,
             TaskCaptureDraft,
+            ProjectMeetingNotetaker,
             SignupEmailVerification,
             TaskDeadlineReminder,
             OrganizationSettings,

@@ -28,6 +28,12 @@ import { Category } from 'src/typeorm/entities/Category';
 import { AuditLog } from 'src/typeorm/entities/AuditLog';
 import { TasksModule } from 'src/tasks/tasks.module';
 import { CommentTaskCaptureService } from './comment-task-capture.service';
+import { NotetakerAutoImportService } from './notetaker-auto-import.service';
+import { MeetingRecapEmailService } from './meeting-recap-email.service';
+import { MailingModule } from 'src/utils/mailing/mailing.module';
+import { OllamaTextGenerationProvider } from './ollama-text-generation.provider';
+import { FallbackTextGenerationProvider } from './fallback-text-generation.provider';
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([
@@ -44,6 +50,7 @@ import { CommentTaskCaptureService } from './comment-task-capture.service';
       AuditLog,
     ]),
     TasksModule,
+    MailingModule,
     EntitlementsModule,
     AuthorizationModule,
   ],
@@ -51,6 +58,8 @@ import { CommentTaskCaptureService } from './comment-task-capture.service';
   providers: [
     AiAssistanceService,
     CommentTaskCaptureService,
+    NotetakerAutoImportService,
+    MeetingRecapEmailService,
     AiGovernanceService,
     OpenAiTextGenerationProvider,
     HuggingFaceTextGenerationProvider,
@@ -68,10 +77,21 @@ import { CommentTaskCaptureService } from './comment-task-capture.service';
         huggingface: HuggingFaceTextGenerationProvider,
         noop: NoopTextGenerationProvider,
       ) => {
-        const provider = process.env.AI_TEXT_PROVIDER ?? 'none';
-        if (provider === 'openai') return openai;
-        if (provider === 'huggingface') return huggingface;
-        return noop;
+        const provider =
+          process.env.AI_PROVIDER || process.env.AI_TEXT_PROVIDER;
+        const primary =
+          provider === 'ollama'
+            ? new OllamaTextGenerationProvider()
+            : provider === 'openai'
+              ? openai
+              : provider === 'huggingface'
+                ? huggingface
+                : noop;
+        return process.env.AI_FALLBACK_PROVIDER === 'huggingface' &&
+          primary !== noop &&
+          primary !== huggingface
+          ? new FallbackTextGenerationProvider(primary, huggingface)
+          : primary;
       },
       inject: [
         OpenAiTextGenerationProvider,

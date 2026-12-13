@@ -173,6 +173,11 @@ const envVarsSchema = joi
     OPENAI_API_KEY: joi.string().optional(),
     OPENAI_TRANSCRIPTION_MODEL: joi.string().optional(),
     OPENAI_AI_MODEL: joi.string().default('gpt-5.6-sol'),
+    AI_PROVIDER: joi.string().valid('none', 'openai', 'huggingface', 'ollama').optional(),
+    AI_FALLBACK_PROVIDER: joi.string().valid('none', 'huggingface').optional(),
+    OLLAMA_BASE_URL: joi.string().uri({ scheme: ['http', 'https'] }).optional(),
+    OLLAMA_AI_MODEL: joi.string().optional(),
+    OLLAMA_TIMEOUT: joi.number().integer().min(1000).max(600000).optional(),
     AI_TEXT_PROVIDER: joi
       .string()
       .allow('none', 'openai', 'huggingface')

@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   TextGenerationProvider,
   TextGenerationRequest,
@@ -19,7 +19,7 @@ export class OpenAiTextGenerationProvider implements TextGenerationProvider {
   ): Promise<TextGenerationResponse> {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey)
-      throw new ServiceUnavailableException('AI provider is not configured');
+      throw new TextGenerationProviderError(503, 'provider_not_configured');
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       signal: AbortSignal.timeout(request.timeoutMs),
@@ -34,6 +34,13 @@ export class OpenAiTextGenerationProvider implements TextGenerationProvider {
         // AI assistance is draft-only; raw workspace content must not be retained.
         store: false,
       }),
+    }).catch((error) => {
+      throw new TextGenerationProviderError(
+        503,
+        error?.name === 'TimeoutError'
+          ? 'provider_timeout'
+          : 'provider_network_error',
+      );
     });
     if (!response.ok) {
       const body: any = await response.json().catch(() => ({}));
@@ -61,7 +68,7 @@ export class OpenAiTextGenerationProvider implements TextGenerationProvider {
         ?.flatMap((item: any) => item.content ?? [])
         .find((item: any) => item.type === 'output_text')?.text;
     if (!text)
-      throw new ServiceUnavailableException('AI provider returned no text');
+      throw new TextGenerationProviderError(503, 'provider_empty_response');
     return {
       text,
       model: body.model ?? request.model,

@@ -16,7 +16,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     env:
-      AI_TEXT_PROVIDER: ${{ vars.AI_TEXT_PROVIDER || 'none' }}
+      AI_PROVIDER: ${{ vars.AI_PROVIDER || vars.AI_TEXT_PROVIDER || 'none' }}
+      AI_FALLBACK_PROVIDER: ${{ vars.AI_FALLBACK_PROVIDER || 'none' }}
+      OLLAMA_BASE_URL: ${{ vars.OLLAMA_BASE_URL }}
+      OLLAMA_TIMEOUT: ${{ vars.OLLAMA_TIMEOUT || '120000' }}
       AI_TRANSCRIPTION_PROVIDER: ${{ vars.AI_TRANSCRIPTION_PROVIDER || 'none' }}
       TRANSCRIPTION_ENABLED: ${{ vars.TRANSCRIPTION_ENABLED || 'false' }}
       OPENAI_AI_MODEL: ${{ vars.OPENAI_AI_MODEL || 'gpt-5.6-sol' }}
@@ -40,19 +43,39 @@ jobs:
     steps:
       - name: Validate AI deployment configuration
         run: |
-          if { [ "$AI_TEXT_PROVIDER" = "openai" ] || [ "$AI_TRANSCRIPTION_PROVIDER" = "openai" ]; } && [ -z "$OPENAI_API_KEY" ]; then
+          case "$AI_PROVIDER" in
+            none|openai|huggingface|ollama) ;;
+            *) echo "AI_PROVIDER must be none, openai, huggingface, or ollama"; exit 1 ;;
+          esac
+          case "$AI_FALLBACK_PROVIDER" in
+            none|huggingface) ;;
+            *) echo "AI_FALLBACK_PROVIDER must be none or huggingface"; exit 1 ;;
+          esac
+          if { [ "$AI_PROVIDER" = "openai" ] || [ "$AI_TRANSCRIPTION_PROVIDER" = "openai" ]; } && [ -z "$OPENAI_API_KEY" ]; then
             echo "OPENAI_API_KEY is required when an OpenAI provider is enabled"
             exit 1
           fi
-          if [ "$AI_TEXT_PROVIDER" = "huggingface" ] && [ -z "$HF_TOKEN" ]; then
-            echo "HF_TOKEN is required when the Hugging Face provider is enabled"
-            exit 1
+          if [ "$AI_PROVIDER" = "huggingface" ] || { [ "$AI_PROVIDER" != "none" ] && [ "$AI_FALLBACK_PROVIDER" = "huggingface" ]; }; then
+            test -n "$HF_TOKEN" || { echo "HF_TOKEN is required when Hugging Face is enabled"; exit 1; }
+          fi
+          if [ "$AI_PROVIDER" = "ollama" ]; then
+            case "$OLLAMA_BASE_URL" in
+              ""|http://?*|https://?*) ;;
+              *) echo "OLLAMA_BASE_URL must be an HTTP or HTTPS URL"; exit 1 ;;
+            esac
+            case "$OLLAMA_TIMEOUT" in
+              ""|*[!0-9]*) echo "OLLAMA_TIMEOUT must be an integer"; exit 1 ;;
+            esac
+            [ "$OLLAMA_TIMEOUT" -ge 1000 ] && [ "$OLLAMA_TIMEOUT" -le 600000 ] || {
+              echo "OLLAMA_TIMEOUT must be between 1000 and 600000 milliseconds"
+              exit 1
+            }
           fi
           case "$AI_PROVIDER_TIMEOUT_MS:$AI_USER_HOURLY_LIMIT:$AI_ORGANIZATION_HOURLY_LIMIT" in
             *[!0-9:]*|*::*|:*|*:) echo "AI timeout and usage limits must be positive integers"; exit 1 ;;
           esac
-          [ "$AI_PROVIDER_TIMEOUT_MS" -gt 0 ] && [ "$AI_USER_HOURLY_LIMIT" -gt 0 ] && [ "$AI_ORGANIZATION_HOURLY_LIMIT" -gt 0 ] || {
-            echo "AI timeout and usage limits must be greater than zero"
+          [ "$AI_PROVIDER_TIMEOUT_MS" -ge 1000 ] && [ "$AI_USER_HOURLY_LIMIT" -gt 0 ] && [ "$AI_ORGANIZATION_HOURLY_LIMIT" -gt 0 ] || {
+            echo "AI_PROVIDER_TIMEOUT_MS must be at least 1000 milliseconds and usage limits must be positive"
             exit 1
           }
       - name: Validate inbound email configuration

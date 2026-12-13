@@ -34,7 +34,8 @@
     "migration:run": "npm run typeorm -- migration:run -d src/data-source.ts",
     "migration:generate": "npm run typeorm -- migration:generate -d src/data-source.ts",
     "migration:create": "npm run typeorm -- migration:create",
-    "migration:run:prod": "node -e \"require('./dist/src/data-source').AppDataSource.initialize().then(ds => ds.runMigrations()).then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); })\""
+    "migration:run:prod": "node -e \"require('./dist/src/data-source').AppDataSource.initialize().then(ds => ds.runMigrations()).then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); })\"",
+    "google-meet:pilot": "ts-node scripts/google-meet-transcript-pilot.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1058.0",

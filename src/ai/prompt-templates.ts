@@ -24,6 +24,16 @@ export const AI_PROMPTS = {
     instructions:
       'Extract only concrete project follow-ups supported by the comment. Return a JSON array of at most ten objects with title and description strings. Keep titles under 255 characters and descriptions under 2,000 characters. Use an empty description when extra context is unnecessary. Return [] when there is no action. Do not invent work, assignments, or dates.',
   },
+  summarize_meeting_recap: {
+    version: 1,
+    instructions:
+      'Write a factual recap of the meeting in two or three plain-text sentences, up to 100 words. Highlight key outcomes or decisions supported by the transcript. Do not invent facts, addresses, or links. Return only the recap, with no header, markdown, or task list.',
+  },
+  extract_meeting_tasks: {
+    version: 2,
+    instructions:
+      'Extract concrete follow-ups from the transcript. Return only a JSON array of at most ten objects. Each object must have title and description strings and an integer entryNumber from the supporting transcript row. Titles must be at most 255 characters and descriptions at most 2,000. Use an empty description when extra context is unnecessary. Optionally include assigneeId as a string copied from assigneeCandidates when the transcript explicitly identifies one accountable person by an unambiguous name, or when a speaker commits to the work and the row supplies that speakerId. Optionally include dueDate as YYYY-MM-DD when the transcript states a deadline; use meetingDate to resolve clear relative deadlines. Omit uncertain owners and dates. Never invent work, owners, or dates. Return [] if there are no follow-ups.',
+  },
   suggest_intake: {
     version: 2,
     instructions:

@@ -47,7 +47,8 @@ jobs:
       DICEBEAR_API_URL: https://api.dicebear.com
       DICEBEAR_AVATAR_STYLE: shapes
       TRANSCRIPTION_ENABLED: 'false'
-      AI_TEXT_PROVIDER: none
+      AI_PROVIDER: none
+      AI_FALLBACK_PROVIDER: none
       AI_TRANSCRIPTION_PROVIDER: none
       OPENAI_AI_MODEL: gpt-5.6-sol
       OPENAI_TRANSCRIPTION_MODEL: whisper-1
@@ -67,4 +68,13 @@ jobs:
       - run: npm run typecheck
       - run: npm run openapi:check
       - run: npm run test:smoke -- --ci
+      - name: Test meeting capture and review
+        run: >-
+          npm run test -- --ci --runInBand
+          src/ai/comment-task-capture.service.spec.ts
+          src/ai/notetaker-auto-import.service.spec.ts
+          src/ai/meeting-recap-email.service.spec.ts
+          src/ai/fallback-text-generation.provider.spec.ts
+          src/integrations/recall/recall-meeting-bot.spec.ts
+          src/integrations/google-meet/google-meet-transcripts.spec.ts
       - run: npm run build
