@@ -8,6 +8,7 @@ describe('Meeting recap emails', () => {
   let mailing: { sendMeetingRecap: jest.Mock };
   let ai: { assist: jest.Mock };
   let service: MeetingRecapEmailService;
+  let transcriptText: string;
 
   beforeEach(() => {
     jest.replaceProperty(process, 'env', {
@@ -38,26 +39,23 @@ describe('Meeting recap emails', () => {
         .mockResolvedValue({ draft: 'The team approved <designs>.' }),
     };
     mailing = { sendMeetingRecap: jest.fn().mockResolvedValue(undefined) };
+    transcriptText = 'Designs approved.';
     const repos = {
       ProjectMeetingNotetaker: sessions,
       User: {
-        findOneBy: jest
-          .fn()
-          .mockResolvedValue({
-            id: 9,
-            email: 'requester@example.com',
-            role: 'user',
-          }),
+        findOneBy: jest.fn().mockResolvedValue({
+          id: 9,
+          email: 'requester@example.com',
+          role: 'user',
+        }),
       },
       Organization: {
         findOneBy: jest.fn().mockResolvedValue({ slug: 'design' }),
       },
       TaskCapture: {
-        findOne: jest
-          .fn()
-          .mockResolvedValue({
-            transcript_entries: [{ text: 'Designs approved.' }],
-          }),
+        findOne: jest.fn().mockImplementation(async () => ({
+          transcript_entries: [{ text: transcriptText }],
+        })),
       },
       TaskCaptureDraft: {
         find: jest.fn().mockResolvedValue([{ title: 'Send <designs>' }]),
@@ -86,6 +84,16 @@ describe('Meeting recap emails', () => {
     expect(sessions.update).toHaveBeenLastCalledWith(
       expect.objectContaining({ bot_id: 'bot' }),
       { recap_email_next_at: null, recap_email_sent_at: expect.any(Date) },
+    );
+  });
+
+  it('links a long transcript without sending it in one AI request', async () => {
+    transcriptText = 'x'.repeat(20_001);
+    await service.deliverMeetingRecaps();
+
+    expect(ai.assist).not.toHaveBeenCalled();
+    expect(mailing.sendMeetingRecap.mock.calls[0][0].text).toContain(
+      'generate task drafts one part at a time',
     );
   });
 

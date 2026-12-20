@@ -1,6 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { CommentTaskCaptureService } from './comment-task-capture.service';
 import { Project } from 'src/typeorm/entities/Project';
+import { Note } from 'src/typeorm/entities/Note';
+import { splitMeetingTranscript } from './meeting-transcript-parts';
 import { TaskCapture } from 'src/typeorm/entities/TaskCapture';
 import { RecallMeetingBot } from 'src/integrations/recall/recall-meeting-bot';
 
@@ -186,10 +188,13 @@ describe('meeting transcript capture', () => {
             })
           : Response.json({ state: 'FILE_GENERATED', startTime }),
       );
-    let capture: { id: string } | undefined;
+    let capture: Partial<TaskCapture> | undefined;
     const captures = {
       findOneBy: jest.fn(async () => capture),
-      update: jest.fn(),
+      findOne: jest.fn(async () => capture),
+      update: jest.fn(async (_criteria, changes) => {
+        if (changes.completed_transcript_parts) Object.assign(capture, changes);
+      }),
       create: jest.fn((value) => value),
       save: jest.fn(async (value) => (capture = { id: 'capture', ...value })),
     };
@@ -282,5 +287,151 @@ describe('meeting transcript capture', () => {
     expect(ai.assist).toHaveBeenCalledTimes(1);
     expect(captures.save).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('stores a long transcript, processes one bounded part at a time, and saves one complete personal note', async () => {
+    const occurredAt = new Date('2026-12-11T09:00:00Z');
+    const entries = [
+      {
+        text: 'Quoted "discussion" 😀 '.repeat(1800),
+        speakerName: 'Sam',
+        startTime: occurredAt.toISOString(),
+      },
+      { text: 'Last follow-up.', startTime: '2026-12-11T11:00:00Z' },
+    ];
+    const parts = splitMeetingTranscript(entries);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(
+      parts
+        .flat()
+        .filter((row) => row.entryNumber === 1)
+        .map((row) => row.text)
+        .join(''),
+    ).toBe(entries[0].text);
+
+    let capture: Partial<TaskCapture>;
+    const captures = {
+      findOneBy: jest.fn(async () => capture),
+      findOne: jest.fn(async () => capture),
+      create: jest.fn((data) => data),
+      save: jest.fn(async (data) => (capture = { id: 'capture', ...data })),
+      update: jest.fn(async (_criteria, data) => Object.assign(capture, data)),
+    };
+    const savedDrafts = [];
+    const drafts = {
+      findBy: jest.fn(async () => [...savedDrafts]),
+      create: jest.fn((data) => data),
+      save: jest.fn(async (data) => savedDrafts.push(...data)),
+    };
+    let savedNote;
+    const notes = {
+      findOneBy: jest.fn(async () => savedNote),
+      findOne: jest.fn(async ({ where }) =>
+        savedNote?.user.id === where.user.id &&
+        savedNote.organization_id === where.organization_id &&
+        savedNote.meeting_capture_id === where.meeting_capture_id
+          ? { id: savedNote.id }
+          : null,
+      ),
+      maximum: jest.fn(async () => 3),
+      create: jest.fn((data) => data),
+      save: jest.fn(async (data) => (savedNote = { id: 9, ...data })),
+    };
+    const getRepository = (entity) =>
+      entity === Project
+        ? { findOne: async () => ({ id: 4 }) }
+        : entity === TaskCapture
+          ? captures
+          : entity === Note
+            ? notes
+            : drafts;
+    const manager = { getRepository };
+    const authorization = { assertProjectPermission: jest.fn() };
+    const ai = {
+      assist: jest.fn(async (_actor, _org, { input }) => {
+        expect(input.length).toBeLessThanOrEqual(20_000);
+        const { transcript } = JSON.parse(input);
+        return {
+          draft: JSON.stringify([
+            {
+              title: 'Follow up',
+              description: '',
+              entryNumber: transcript.at(-1).entryNumber,
+            },
+          ]),
+        };
+      }),
+    };
+    const service = new CommentTaskCaptureService(
+      { getRepository, manager, transaction: (work) => work(manager) } as any,
+      authorization as any,
+      ai as any,
+      {} as any,
+    );
+    jest.spyOn(service as any, 'eligibleAssignees').mockReturnValue({
+      take: () => ({ getMany: async () => [] }),
+    });
+
+    const actor = { userId: 1, role: 'user', email: 'user@example.com' };
+    await expect(
+      (service as any).saveMeetingDrafts(actor, 'org', 4, {
+        source: 'meeting_transcript',
+        sourceRecordId: 'recall:meeting',
+        startTime: occurredAt.toISOString(),
+        entries,
+      }),
+    ).resolves.toEqual({ captureId: 'capture', drafts: [] });
+    expect(ai.assist).not.toHaveBeenCalled();
+    const transcript = await service.getMeetingCaptureTranscript(
+      actor,
+      'org',
+      4,
+      'capture',
+    );
+    expect(transcript.entries).toEqual(entries);
+    expect(transcript.savedNoteId).toBeNull();
+    expect(transcript.parts).toHaveLength(parts.length);
+    expect(transcript.parts[0].generated).toBe(false);
+
+    await service.generateMeetingDraftPart(
+      actor,
+      'org',
+      4,
+      'capture',
+      parts.length,
+    );
+    await service.generateMeetingDraftPart(
+      actor,
+      'org',
+      4,
+      'capture',
+      parts.length,
+    );
+    await service.generateMeetingDraftPart(actor, 'org', 4, 'capture', 1);
+    expect(ai.assist).toHaveBeenCalledTimes(2);
+    expect(savedDrafts).toHaveLength(1);
+    expect(savedDrafts[0]).toMatchObject({ source_offset_seconds: 7200 });
+
+    await expect(
+      service.saveMeetingTranscriptNote(actor, 'org', 4, 'capture'),
+    ).resolves.toEqual({ noteId: 9, alreadySaved: false });
+    await expect(
+      service.saveMeetingTranscriptNote(actor, 'org', 4, 'capture'),
+    ).resolves.toEqual({ noteId: 9, alreadySaved: true });
+    expect(notes.save).toHaveBeenCalledTimes(1);
+    expect(savedNote.note).toContain(entries[0].text);
+    expect(savedNote.note).toContain('[120:00] Last follow-up.');
+    expect(savedNote.user).toEqual({ id: actor.userId });
+    await expect(
+      service.getMeetingCaptureTranscript(actor, 'org', 4, 'capture'),
+    ).resolves.toMatchObject({ savedNoteId: 9 });
+    await expect(
+      service.getMeetingCaptureTranscript(
+        { ...actor, userId: 2 },
+        'org',
+        4,
+        'capture',
+      ),
+    ).resolves.toMatchObject({ savedNoteId: null });
   });
 });

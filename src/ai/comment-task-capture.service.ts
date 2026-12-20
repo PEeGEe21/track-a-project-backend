@@ -36,6 +36,13 @@ import { UserOrganization } from 'src/typeorm/entities/UserOrganization';
 import { ProjectPeerStatus } from 'src/utils/constants/projectPeerEnums';
 import { ProjectMeetingNotetaker } from 'src/typeorm/entities/ProjectMeetingNotetaker';
 import { Project } from 'src/typeorm/entities/Project';
+import { Note } from 'src/typeorm/entities/Note';
+import {
+  formatTranscriptNote,
+  MEETING_AI_INPUT_LIMIT,
+  MEETING_TRANSCRIPT_LIMIT,
+  splitMeetingTranscript,
+} from './meeting-transcript-parts';
 import { fetchGoogleMeetTranscript } from 'src/integrations/google-meet/google-meet-transcripts';
 
 import { RecallMeetingBot } from 'src/integrations/recall/recall-meeting-bot';
@@ -692,25 +699,158 @@ export class CommentTaskCaptureService {
       projectId,
       ProjectPermission.VIEW,
     );
-    const capture = await this.dataSource.getRepository(TaskCapture).findOne({
+    const capture = await this.findMeetingCapture(
+      this.dataSource.manager,
+      organizationId,
+      projectId,
+      captureId,
+    );
+    const entries = capture.transcript_entries;
+    const parts = splitMeetingTranscript(entries);
+    const savedNote = await this.dataSource.getRepository(Note).findOne({
+      where: {
+        meeting_capture_id: capture.id,
+        organization_id: organizationId,
+        user: { id: actor.userId },
+      },
+      select: { id: true },
+    });
+    return {
+      occurredAt: capture.occurred_at,
+      entries,
+      savedNoteId: savedNote?.id ?? null,
+      processingLimit: MEETING_AI_INPUT_LIMIT,
+      transcriptLimit: MEETING_TRANSCRIPT_LIMIT,
+      parts: parts.map((rows, index) => {
+        const first = rows[0];
+        const last = rows[rows.length - 1];
+        return {
+          number: index + 1,
+          firstEntry: first.entryNumber,
+          firstOffset: first.startOffset,
+          lastEntry: last.entryNumber,
+          lastOffset: last.startOffset + last.text.length,
+          generated:
+            capture.completed_transcript_parts === null ||
+            capture.completed_transcript_parts.includes(index + 1),
+        };
+      }),
+    };
+  }
+
+  private async findMeetingCapture(
+    manager: EntityManager,
+    organizationId: string,
+    projectId: number,
+    captureId: string,
+    lock = false,
+  ) {
+    const capture = await manager.getRepository(TaskCapture).findOne({
       where: {
         id: captureId,
         organization_id: organizationId,
         project_id: projectId,
         source: 'meeting_transcript',
       },
-      select: { id: true, occurred_at: true, transcript_entries: true },
+      select: {
+        id: true,
+        occurred_at: true,
+        transcript_entries: true,
+        completed_transcript_parts: true,
+      },
+      ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
     if (!capture) throw new NotFoundException('Meeting capture not found');
-    if (capture.transcript_entries === null) {
+    if (!capture.transcript_entries) {
       throw new NotFoundException(
         'Reimport this meeting to save its transcript in Tailpoint',
       );
     }
-    return {
-      occurredAt: capture.occurred_at,
-      entries: capture.transcript_entries,
-    };
+    return capture;
+  }
+
+  async saveMeetingTranscriptNote(
+    actor: AuthUser,
+    organizationId: string,
+    projectId: number,
+    captureId: string,
+  ) {
+    await this.authorization.assertProjectPermission(
+      actor,
+      organizationId,
+      projectId,
+      ProjectPermission.VIEW,
+    );
+    return this.dataSource.transaction(async (manager) => {
+      const capture = await this.findMeetingCapture(
+        manager,
+        organizationId,
+        projectId,
+        captureId,
+        true,
+      );
+      if (!capture.transcript_entries.length) {
+        throw new BadRequestException(
+          'This meeting has no transcript text to save',
+        );
+      }
+      const notes = manager.getRepository(Note);
+      const owner = { id: actor.userId };
+      const existing = await notes.findOneBy({
+        meeting_capture_id: capture.id,
+        organization_id: organizationId,
+        user: owner,
+      });
+      if (existing) return { noteId: existing.id, alreadySaved: true };
+
+      const order = await notes.maximum('order', {
+        organization_id: organizationId,
+        user: owner,
+      });
+      const note = await notes.save(
+        notes.create({
+          note: formatTranscriptNote(
+            capture.occurred_at,
+            capture.transcript_entries,
+          ),
+          color: '#FFD700',
+          position: { x: 0, y: 0 },
+          order: (order ?? 0) + 1,
+          user: owner,
+          organization_id: organizationId,
+          meeting_capture_id: capture.id,
+        }),
+      );
+      return { noteId: note.id, alreadySaved: false };
+    });
+  }
+
+  async generateMeetingDraftPart(
+    actor: AuthUser,
+    organizationId: string,
+    projectId: number,
+    captureId: string,
+    part: number,
+  ) {
+    await this.authorization.assertProjectPermission(
+      actor,
+      organizationId,
+      projectId,
+      ProjectPermission.CONTRIBUTE,
+    );
+    const capture = await this.findMeetingCapture(
+      this.dataSource.manager,
+      organizationId,
+      projectId,
+      captureId,
+    );
+    return this.generateStoredMeetingPart(
+      actor,
+      organizationId,
+      projectId,
+      capture,
+      part,
+    );
   }
 
   private async saveMeetingDrafts(
@@ -721,27 +861,19 @@ export class CommentTaskCaptureService {
       source: 'meeting_transcript';
       sourceRecordId: string;
       startTime?: string;
-      entries: Array<{
-        text: string;
-        startTime?: string;
-        speakerName?: string;
-      }>;
+      entries: NonNullable<TaskCapture['transcript_entries']>;
     },
   ) {
-    const spokenEntries = transcript.entries.filter(
-      (entry) => entry.text?.trim(),
-    );
-    const entries = spokenEntries.map(({ text, startTime }) => ({
-      text,
-      startTime,
-    }));
-    const transcriptRows = entries.map((entry, index) => ({
-      entryNumber: index + 1,
-      text: entry.text,
-    }));
-    if (JSON.stringify(transcriptRows).length > 20_000) {
+    const entries = transcript.entries.filter((entry) => entry.text?.trim());
+    if (JSON.stringify(entries).length > MEETING_TRANSCRIPT_LIMIT) {
       throw new BadRequestException(
-        'This transcript exceeds the 20,000 character pilot limit',
+        'This transcript exceeds the 500,000 character import limit. Capture longer meetings in shorter sessions.',
+      );
+    }
+    const startedAt = new Date(transcript.startTime ?? '');
+    if (!Number.isFinite(startedAt.getTime())) {
+      throw new BadGatewayException(
+        'The meeting transcript has no valid start time',
       );
     }
 
@@ -753,120 +885,195 @@ export class CommentTaskCaptureService {
         .update(transcript.sourceRecordId)
         .digest('hex'),
     };
-    const captures = this.dataSource.getRepository(TaskCapture);
-    const existing = await captures.findOneBy(scope);
-    if (existing) {
-      await captures.update(
-        { id: existing.id, transcript_entries: IsNull() },
-        { transcript_entries: entries },
-      );
-      await captures.update(
-        { id: existing.id, imported_by_id: IsNull() },
-        { imported_by_id: actor.userId },
-      );
-      const drafts = await this.dataSource
-        .getRepository(TaskCaptureDraft)
-        .findBy({ capture_id: existing.id });
-      return { captureId: existing.id, drafts };
-    }
-
-    const startedAt = new Date(transcript.startTime ?? '');
-    if (!Number.isFinite(startedAt.getTime())) {
-      throw new BadGatewayException(
-        'The meeting transcript has no valid start time',
-      );
-    }
-    const members = entries.length
-      ? await this.eligibleAssignees(
-          this.dataSource.manager,
-          organizationId,
-          projectId,
-        )
-          .take(50)
-          .getMany()
-      : [];
-    const assigneeCandidates = members.map((member) => ({
-      id: String(member.id),
-      name: this.assigneeLabel(member).slice(0, 120),
-    }));
-    const candidateIds = new Set(assigneeCandidates.map(({ id }) => id));
-    const candidates = entries.length
-      ? this.parseDrafts(
-          (
-            await this.ai.assist(actor, organizationId, {
-              featureId: 'extract_meeting_tasks',
-              input: JSON.stringify({
-                meetingDate: startedAt.toISOString().slice(0, 10),
-                assigneeCandidates,
-                transcript: transcriptRows.map((row, index) => {
-                  const speaker = spokenEntries[index].speakerName
-                    ?.trim()
-                    .toLowerCase();
-                  const matches = speaker
-                    ? assigneeCandidates.filter(
-                        ({ name }) => name.toLowerCase() === speaker,
-                      )
-                    : [];
-                  return matches.length === 1
-                    ? { ...row, speakerId: matches[0].id }
-                    : row;
-                }),
-              }),
-            })
-          ).draft,
-        )
-      : [];
-
-    const meetingDrafts = candidates.map(
-      ({ entryNumber, assigneeId, dueDate, ...candidate }) => {
-        const entry =
-          entryNumber == null ? undefined : entries[entryNumber - 1];
-        const offset = Math.floor(
-          (Date.parse(entry?.startTime ?? '') - startedAt.getTime()) / 1000,
-        );
-        return {
-          ...candidate,
-          proposed_assignee_id:
-            assigneeId && candidateIds.has(assigneeId) ? assigneeId : null,
-          proposed_due_date: this.validDueDate(dueDate) ? dueDate : null,
-          source_offset_seconds:
-            Number.isSafeInteger(offset) && offset >= 0 ? offset : null,
-        };
-      },
-    );
-
-    return this.dataSource.transaction(async (manager) => {
+    const capture = await this.dataSource.transaction(async (manager) => {
       const project = await manager.getRepository(Project).findOne({
         where: { id: projectId, organization_id: organizationId },
         lock: { mode: 'pessimistic_write' },
       });
       if (!project) throw new NotFoundException('Project not found');
 
-      const storedCaptures = manager.getRepository(TaskCapture);
-      const storedDrafts = manager.getRepository(TaskCaptureDraft);
-      const saved = await storedCaptures.findOneBy(scope);
-      if (saved) {
-        return {
-          captureId: saved.id,
-          drafts: await storedDrafts.findBy({ capture_id: saved.id }),
-        };
+      const captures = manager.getRepository(TaskCapture);
+      const existing = await captures.findOneBy(scope);
+      if (existing) {
+        await captures.update(
+          { id: existing.id, transcript_entries: IsNull() },
+          { transcript_entries: entries },
+        );
+        await captures.update(
+          { id: existing.id, imported_by_id: IsNull() },
+          { imported_by_id: actor.userId },
+        );
+        return this.findMeetingCapture(
+          manager,
+          organizationId,
+          projectId,
+          existing.id,
+        );
       }
 
-      const capture = await storedCaptures.save(
-        storedCaptures.create({
+      return captures.save(
+        captures.create({
           ...scope,
           source_record_id: transcript.sourceRecordId,
           occurred_at: startedAt,
           imported_by_id: actor.userId,
           transcript_entries: entries,
+          completed_transcript_parts: [],
         }),
       );
-      const drafts = await storedDrafts.save(
-        storedDrafts.create(
-          meetingDrafts.map((draft) => ({ ...draft, capture_id: capture.id })),
+    });
+
+    const parts = splitMeetingTranscript(capture.transcript_entries);
+    if (
+      parts.length === 1 &&
+      capture.completed_transcript_parts?.length === 0
+    ) {
+      await this.generateStoredMeetingPart(
+        actor,
+        organizationId,
+        projectId,
+        capture,
+        1,
+      );
+    }
+    const drafts = await this.dataSource
+      .getRepository(TaskCaptureDraft)
+      .findBy({ capture_id: capture.id });
+    return { captureId: capture.id, drafts };
+  }
+
+  private async generateStoredMeetingPart(
+    actor: AuthUser,
+    organizationId: string,
+    projectId: number,
+    capture: TaskCapture,
+    part: number,
+  ) {
+    const entries = capture.transcript_entries;
+    const rows = splitMeetingTranscript(entries)[part - 1];
+    if (!Number.isInteger(part) || !rows) {
+      throw new BadRequestException('Choose a valid transcript part');
+    }
+    if (
+      capture.completed_transcript_parts === null ||
+      capture.completed_transcript_parts.includes(part)
+    ) {
+      return { generated: true };
+    }
+
+    const members = await this.eligibleAssignees(
+      this.dataSource.manager,
+      organizationId,
+      projectId,
+    )
+      .take(50)
+      .getMany();
+    const assigneeCandidates: Array<{ id: string; name: string }> = [];
+    for (const member of members) {
+      const candidate = {
+        id: String(member.id),
+        name: this.assigneeLabel(member).slice(0, 120),
+      };
+      if (JSON.stringify([...assigneeCandidates, candidate]).length > 4_000)
+        break;
+      assigneeCandidates.push(candidate);
+    }
+    const candidateIds = new Set(assigneeCandidates.map(({ id }) => id));
+    const input = JSON.stringify({
+      meetingDate: capture.occurred_at.toISOString().slice(0, 10),
+      assigneeCandidates,
+      transcript: rows.map(({ entryNumber, text }) => {
+        const row = { entryNumber, text };
+        const speaker = entries[entryNumber - 1].speakerName
+          ?.trim()
+          .toLowerCase();
+        const matches = speaker
+          ? assigneeCandidates.filter(
+              ({ name }) => name.toLowerCase() === speaker,
+            )
+          : [];
+        return matches.length === 1
+          ? { ...row, speakerId: matches[0].id }
+          : row;
+      }),
+    });
+    if (input.length > MEETING_AI_INPUT_LIMIT) {
+      throw new BadRequestException(
+        'This part exceeds the 20,000 character AI request limit',
+      );
+    }
+    const sources = new Set(rows.map(({ entryNumber }) => entryNumber));
+    const candidates = this.parseDrafts(
+      (
+        await this.ai.assist(actor, organizationId, {
+          featureId: 'extract_meeting_tasks',
+          input,
+        })
+      ).draft,
+    ).map(({ entryNumber, assigneeId, dueDate, ...candidate }) => {
+      const entry = sources.has(entryNumber)
+        ? entries[entryNumber - 1]
+        : undefined;
+      const offset = Math.floor(
+        (Date.parse(entry?.startTime ?? '') - capture.occurred_at.getTime()) /
+          1000,
+      );
+      return {
+        ...candidate,
+        proposed_assignee_id:
+          assigneeId && candidateIds.has(assigneeId) ? assigneeId : null,
+        proposed_due_date: this.validDueDate(dueDate) ? dueDate : null,
+        source_offset_seconds:
+          Number.isSafeInteger(offset) && offset >= 0 ? offset : null,
+      };
+    });
+
+    return this.dataSource.transaction(async (manager) => {
+      const stored = await this.findMeetingCapture(
+        manager,
+        organizationId,
+        projectId,
+        capture.id,
+        true,
+      );
+      const completed = stored.completed_transcript_parts;
+      if (completed === null || completed.includes(part))
+        return { generated: true };
+
+      const drafts = manager.getRepository(TaskCaptureDraft);
+      const existing = await drafts.findBy({ capture_id: capture.id });
+      const fingerprint = (
+        draft: Pick<
+          TaskCaptureDraft,
+          'title' | 'description' | 'proposed_assignee_id' | 'proposed_due_date'
+        >,
+      ) =>
+        JSON.stringify([
+          ...[draft.title, draft.description ?? ''].map((value) =>
+            value.trim().toLowerCase().replace(/\s+/g, ' '),
+          ),
+          draft.proposed_assignee_id ?? null,
+          draft.proposed_due_date ?? null,
+        ]);
+      const seen = new Set(existing.map(fingerprint));
+      const additions = candidates.filter((draft) => {
+        const key = fingerprint(draft);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      await drafts.save(
+        drafts.create(
+          additions.map((draft) => ({ ...draft, capture_id: capture.id })),
         ),
       );
-      return { captureId: capture.id, drafts };
+      await manager
+        .getRepository(TaskCapture)
+        .update(
+          { id: capture.id },
+          { completed_transcript_parts: [...completed, part] },
+        );
+      return { generated: true };
     });
   }
 

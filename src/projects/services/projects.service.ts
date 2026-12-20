@@ -341,6 +341,7 @@ export class ProjectsService {
     id: number,
     user: any,
     organizationId?: string,
+    summary = false,
   ): Promise<any | undefined> {
     try {
       const access = organizationId
@@ -351,33 +352,46 @@ export class ProjectsService {
             ProjectPermission.VIEW,
           )
         : null;
-      const project = await this.projectRepository.findOne({
-        where: organizationId
-          ? { id, organization_id: organizationId }
-          : { id },
-        relations: [
-          'tasks',
-          'tasks.ingestedEvents',
-          'tasks.tags',
-          'tasks.status',
-          'tasks.assignees',
-          'user',
-          'ingestionSettings',
-        ],
-      });
+      const scope = organizationId ? { id, organization_id: organizationId } : { id };
+      const [project, taskOptions] = await Promise.all([
+        this.projectRepository.findOne({
+          where: scope,
+          relations: summary
+            ? ['user', 'ingestionSettings']
+            : [
+                'tasks',
+                'tasks.ingestedEvents',
+                'tasks.tags',
+                'tasks.status',
+                'tasks.assignees',
+                'user',
+                'ingestionSettings',
+              ],
+        }),
+        summary
+          ? this.taskRepository.find({
+              where: {
+                project: { id },
+                ...(organizationId && { organization_id: organizationId }),
+              },
+              select: { id: true, title: true },
+              order: { id: 'ASC' },
+            })
+          : undefined,
+      ]);
 
       if (!project)
         throw new HttpException('Project not found', HttpStatus.BAD_REQUEST);
 
-      let data = {
+      return {
         project: {
           ...project,
+          ...(summary && { tasks: taskOptions }),
           ...(access ? { current_role: access.role } : {}),
         },
-        tasks: project.tasks,
+        ...(summary ? {} : { tasks: project.tasks }),
         success: 'success',
       };
-      return data;
     } catch (err) {
       throw err;
     }
@@ -405,6 +419,7 @@ export class ProjectsService {
     status?: string,
     due_date?: string,
     group: string = 'all',
+    cards = false,
   ): Promise<any> {
     try {
       // 1. Await the user search result
@@ -435,21 +450,28 @@ export class ProjectsService {
         // add any other owner fields you DO want
       ]);
 
-      // 3. Join tasks, tags, categories (fully)
+      if (cards) {
+        queryBuilder
+          .loadRelationCountAndMap('project.taskCount', 'project.tasks')
+          .loadRelationCountAndMap('project.resourceCount', 'project.resources');
+      } else {
+        queryBuilder
+          .leftJoinAndSelect('project.tasks', 'tasks')
+          .leftJoinAndSelect('tasks.status', 'status')
+          .leftJoin('tasks.assignees', 'assignees')
+          .addSelect([
+            'assignees.id',
+            'assignees.first_name',
+            'assignees.last_name',
+            'assignees.email',
+            'assignees.avatar',
+          ])
+          .leftJoinAndSelect('project.resources', 'resources');
+      }
+
       queryBuilder
-        .leftJoinAndSelect('project.tasks', 'tasks')
-        .leftJoinAndSelect('tasks.status', 'status') // ✅ Reference the 'tasks' alias
-        .leftJoin('tasks.assignees', 'assignees')
-        .addSelect([
-          'assignees.id',
-          'assignees.first_name',
-          'assignees.last_name',
-          'assignees.email',
-          'assignees.avatar',
-        ])
         .leftJoinAndSelect('project.tags', 'tags')
-        .leftJoinAndSelect('project.categories', 'categories')
-        .leftJoinAndSelect('project.resources', 'resources');
+        .leftJoinAndSelect('project.categories', 'categories');
 
       // 4. Join project peers + peer users (exclude sensitive peer fields)
       queryBuilder
@@ -4389,6 +4411,7 @@ export class ProjectsService {
     projectId: number,
     user: any,
     organizationId: string,
+    summary = false,
   ) {
     try {
       const userFound = await this.usersService.getUserAccountById(user.userId);
@@ -4449,7 +4472,7 @@ export class ProjectsService {
         .getMany();
 
       // Get tasks with counts grouped by status (optimized single query)
-      const taskCounts = await this.taskRepository
+      const countQuery = this.taskRepository
         .createQueryBuilder('task')
         .innerJoin(
           'task.project',
@@ -4461,11 +4484,18 @@ export class ProjectsService {
         .addSelect('COUNT(task.id)', 'count')
         .where('task.project.id = :projectId', { projectId })
         .andWhere('task.organization_id = :organizationId', { organizationId })
-        .groupBy('task.status.id')
-        .getRawMany();
+        .groupBy('task.status.id');
+      if (summary) {
+        countQuery.addSelect('task.priority', 'priority').addGroupBy('task.priority');
+      }
+      const taskCounts = await countQuery.getRawMany<{
+        statusId: number | null;
+        priority?: number;
+        count: string;
+      }>();
 
       // Get tasks with assignees
-      const tasks = await this.taskRepository
+      const taskQuery = this.taskRepository
         .createQueryBuilder('task')
         .innerJoin(
           'task.project',
@@ -4478,7 +4508,7 @@ export class ProjectsService {
         .select([
           'task.id',
           'task.title',
-          'task.description',
+          ...(summary ? ['task.created_at'] : ['task.description']),
           'task.due_date',
           'task.priority',
           'status.id',
@@ -4491,27 +4521,29 @@ export class ProjectsService {
           'assignees.avatar',
           'assignees.email',
         ])
-        .where('task.project.id = :projectId', { projectId })
-        .andWhere('task.organization_id = :organizationId', { organizationId })
-        .getMany();
+        .where('task.project.id = :projectId', { projectId: project.id })
+        .andWhere('task.organization_id = :organizationId', { organizationId });
+      if (summary) {
+        taskQuery
+          .orderBy('task.created_at', 'DESC')
+          .addOrderBy('task.id', 'DESC')
+          .take(6);
+      }
+      const tasks = await taskQuery.getMany();
 
-      // Compute task counts by priority
-      const priorityCounts = {
-        urgent: tasks.filter((t) => t.priority === 3).length,
-        high: tasks.filter((t) => t.priority === 2).length,
-        medium: tasks.filter((t) => t.priority === 1).length,
-        low: tasks.filter((t) => t.priority === 0).length,
-      };
+      const prioritySeries = [0, 0, 0, 0];
+      const priorityRows = summary
+        ? taskCounts
+        : tasks.map(({ priority }) => ({ priority, count: 1 }));
+      for (const { priority, count } of priorityRows) {
+        if (priority != null && priority >= 0 && priority < 4) {
+          prioritySeries[priority] += Number(count);
+        }
+      }
 
-      // Format chart data (suitable for ApexCharts, Chart.js, etc.)
       const priorityChartData = {
         labels: ['Low', 'Medium', 'High', 'Urgent'],
-        series: [
-          priorityCounts.low,
-          priorityCounts.medium,
-          priorityCounts.high,
-          priorityCounts.urgent,
-        ],
+        series: prioritySeries,
       };
 
       const statusCounts: Record<number, number> = {};
@@ -4521,7 +4553,7 @@ export class ProjectsService {
 
       taskCounts.forEach((row) => {
         if (row.statusId && statusCounts.hasOwnProperty(row.statusId)) {
-          statusCounts[row.statusId] = parseInt(row.count);
+          statusCounts[row.statusId] += Number(row.count);
         }
       });
 
@@ -4546,7 +4578,9 @@ export class ProjectsService {
             email: peer.user.email,
           })) || [],
         tasks: tasks,
-        totalTasks: tasks.length,
+        totalTasks: summary
+          ? taskCounts.reduce((total, row) => total + Number(row.count), 0)
+          : tasks.length,
         statusBreakdown: statusArray,
         statuses: statuses.map((s) => ({
           id: s.id,

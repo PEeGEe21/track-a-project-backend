@@ -1,5 +1,6 @@
 import {
   Column,
+  Index,
   Entity,
   ManyToOne,
   PrimaryGeneratedColumn,
@@ -11,14 +12,28 @@ import { User } from './User';
 import { Task } from './Task';
 import { Organization } from './Organization';
 import { Project } from './Project';
+import { TaskCapture } from './TaskCapture';
 
 @Entity({ name: 'notes' })
+@Index('UQ_note_meeting_owner', ['meeting_capture_id', 'user'], {
+  unique: true,
+})
 export class Note {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column()
+  @Column({ type: 'mediumtext' })
   note: string;
+
+  @Column({ type: 'varchar', length: 36, nullable: true, select: false })
+  meeting_capture_id: string | null;
+
+  @ManyToOne(() => TaskCapture, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'meeting_capture_id',
+    foreignKeyConstraintName: 'FK_note_meeting_capture',
+  })
+  meetingCapture: TaskCapture | null;
 
   @Column()
   color?: string;

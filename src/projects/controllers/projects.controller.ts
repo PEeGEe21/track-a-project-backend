@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  DefaultValuePipe,
   Delete,
   Get,
   Param,
@@ -27,7 +28,7 @@ import { UpdateDefaultIngestionStatusDto } from '../dtos/update-default-ingestio
 import { UpdateProjectMemberRoleDto } from '../dtos/update-project-member-role.dto';
 import { ProjectRole } from 'src/utils/constants/projectRole';
 import { ProjectNavigationDto } from '../dtos/project-navigation.dto';
-import { ApiBearerAuth, ApiProduces, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   ApiContractOperation,
   ApiOrganizationHeader,
@@ -93,18 +94,20 @@ export class ProjectsController {
   }
 
   @Get('/my-projects')
+  @ApiQuery({ name: 'view', required: false, enum: ['cards'] })
   @ApiContractOperation(
     'List projects available to the current user',
     ProjectListResponseDto,
   )
   @UseGuards(OrganizationAccessGuard, RolesGuard, SubscriptionGuard)
   getUserProjectsQuery(
-    @Query('page') page: number,
-    @Query('limit') limit: number,
+    @Query('page', new DefaultValuePipe(1)) page: number,
+    @Query('limit', new DefaultValuePipe(10)) limit: number,
     @Query('search') search: string,
     @Query('status') status: string,
     @Query('due_date') due_date: string,
     @Query('group') group: string,
+    @Query('view') view: string | undefined,
     @Req() req: any,
     @Headers('x-organization-id') organizationId: string,
   ) {
@@ -117,6 +120,7 @@ export class ProjectsController {
       status,
       due_date,
       group,
+      view === 'cards',
     );
   }
 
@@ -193,17 +197,20 @@ export class ProjectsController {
   }
 
   @Get(':id/overview')
+  @ApiQuery({ name: 'view', required: false, enum: ['summary'] })
   @ApiContractOperation('Get a project overview', ProjectOperationResponseDto)
   @UseGuards(OrganizationAccessGuard, RolesGuard, SubscriptionGuard)
   getProjectOverview(
     @Param('id', ParseIntPipe) id: number,
     @Req() req: any,
     @Headers('x-organization-id') organizationId: string,
+    @Query('view') view: string | undefined,
   ) {
     return this.projectService.projectOverviewData(
       id,
       req.user,
       organizationId,
+      view === 'summary',
     );
   }
 
@@ -425,14 +432,18 @@ export class ProjectsController {
   }
 
   @Get(':id')
+  @ApiQuery({ name: 'view', required: false, enum: ['summary'] })
   @ApiContractOperation('Get a project', ProjectResponseDto)
   @UseGuards(OrganizationAccessGuard, RolesGuard, SubscriptionGuard)
   getProject(
     @Param('id', ParseIntPipe) id: number,
     @Req() req: any,
     @Headers('x-organization-id') organizationId: string,
+    @Query('view') view: string | undefined,
   ) {
-    return this.projectService.getProjectById(id, req.user, organizationId);
+    return this.projectService.getProjectById(
+      id, req.user, organizationId, view === 'summary',
+    );
   }
 
   @Get(':id/export')

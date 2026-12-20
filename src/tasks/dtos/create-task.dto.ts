@@ -130,7 +130,6 @@ export class UpdateTaskDto {
   @ApiPropertyOptional({ format: 'date-time', nullable: true })
   @IsOptional()
   @Transform(transformDueDate)
-  @Type(() => Date)
   @IsDate()
   due_date?: Date | null;
 

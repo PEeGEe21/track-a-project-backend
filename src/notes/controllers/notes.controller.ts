@@ -51,10 +51,11 @@ export class NotesController {
 
   @Get(':id')
   getNote(
+    @Req() req: any,
     @Param('id', ParseIntPipe) id: number,
     @Headers('x-organization-id') organizationId: string,
   ) {
-    return this.notesService.findNote(id, organizationId);
+    return this.notesService.findNote(id, organizationId, req.user.userId);
   }
 
   @Put(':id')

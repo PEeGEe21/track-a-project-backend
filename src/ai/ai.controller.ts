@@ -139,6 +139,40 @@ export class AiController {
     );
   }
 
+  @Post('projects/:projectId/meeting-transcripts/:captureId/note')
+  saveMeetingTranscriptNote(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('captureId', ParseUUIDPipe) captureId: string,
+  ) {
+    return this.commentCapture.saveMeetingTranscriptNote(
+      req.user,
+      organizationId,
+      projectId,
+      captureId,
+    );
+  }
+
+  @Post(
+    'projects/:projectId/meeting-transcripts/:captureId/parts/:part/task-drafts',
+  )
+  generateMeetingDraftPart(
+    @Req() req: any,
+    @Headers('x-organization-id') organizationId: string,
+    @Param('projectId', ParseIntPipe) projectId: number,
+    @Param('captureId', ParseUUIDPipe) captureId: string,
+    @Param('part', ParseIntPipe) part: number,
+  ) {
+    return this.commentCapture.generateMeetingDraftPart(
+      req.user,
+      organizationId,
+      projectId,
+      captureId,
+      part,
+    );
+  }
+
   @Post('projects/:projectId/meeting-transcripts/task-drafts')
   importMeetingTranscript(
     @Req() req: any,

@@ -1,3 +1,4 @@
+import { MEETING_AI_INPUT_LIMIT } from './meeting-transcript-parts';
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { escapeExpression } from 'handlebars';
@@ -130,16 +131,19 @@ export class MeetingRecapEmailService {
     if (!organization?.slug || !capture?.transcript_entries) return false;
 
     const input = capture.transcript_entries.map(({ text }) => text).join('\n');
-    const summary = input.trim()
-      ? (
-          await this.ai.assist(actor, organizationId, {
-            featureId: 'summarize_meeting_recap',
-            input,
-          })
-        ).draft
-          .trim()
-          .slice(0, 1500)
-      : 'The notetaker did not capture any spoken text in this meeting.';
+    const needsParts = input.length > MEETING_AI_INPUT_LIMIT;
+    const summary = needsParts
+      ? 'The full meeting transcript is ready in Tailpoint. Open the meeting to generate task drafts one part at a time.'
+      : input.trim()
+        ? (
+            await this.ai.assist(actor, organizationId, {
+              featureId: 'summarize_meeting_recap',
+              input,
+            })
+          ).draft
+            .trim()
+            .slice(0, 1500)
+        : 'The notetaker did not capture any spoken text in this meeting.';
     if (!summary) throw new Error('Meeting recap generation returned no text');
 
     const base = config.isDevelopment
@@ -160,7 +164,9 @@ export class MeetingRecapEmailService {
       summary,
       tasks.length
         ? `Action items\n${tasks.map((title) => `- ${title}`).join('\n')}`
-        : 'No action items to review.',
+        : needsParts
+          ? 'Generate task drafts from the transcript parts.'
+          : 'No action items to review.',
       `Review action items\n${link.href}`,
     ].join('\n\n');
     const html = [
@@ -170,7 +176,9 @@ export class MeetingRecapEmailService {
         ? `<h2>Action items</h2><ul>${tasks
             .map((title) => `<li>${escapeExpression(title)}</li>`)
             .join('')}</ul>`
-        : '<p>No action items to review.</p>',
+        : needsParts
+          ? '<p>Generate task drafts from the transcript parts.</p>'
+          : '<p>No action items to review.</p>',
       `<p><a href="${escapeExpression(link.href)}">Review action items</a></p>`,
     ].join('');
 

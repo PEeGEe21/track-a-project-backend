@@ -22,6 +22,8 @@ import { NormalizedIntakeService } from '../src/ingestion/services/normalized-in
 import { ProjectIngestionSettings } from '../src/typeorm/entities/ProjectIngestionSettings';
 import { CustomFieldsService } from '../src/custom-fields/custom-fields.service';
 import { AuthorizationService } from '../src/common/authorization/authorization.service';
+import { AutomationEventsService } from '../src/automations/automation-events.service';
+import { NotificationsService } from '../src/notifications/services/notifications.service';
 
 describe('Ingestion request lifecycle (integration)', () => {
   let controller: IngestionController;
@@ -87,6 +89,13 @@ describe('Ingestion request lifecycle (integration)', () => {
   const authorizationService = {
     assertProjectPermission: jest.fn(),
   };
+  const automationEventsService = {
+    taskSnapshot: jest.fn(),
+    capture: jest.fn(),
+  };
+  const notificationsService = {
+    enqueueNotification: jest.fn(),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -127,6 +136,8 @@ describe('Ingestion request lifecycle (integration)', () => {
         { provide: NormalizedIntakeService, useValue: normalizedIntakeService },
         { provide: CustomFieldsService, useValue: customFieldsService },
         { provide: AuthorizationService, useValue: authorizationService },
+        { provide: AutomationEventsService, useValue: automationEventsService },
+        { provide: NotificationsService, useValue: notificationsService },
         {
           provide: ProjectActivitiesService,
           useValue: projectActivitiesService,
@@ -305,6 +316,13 @@ describe('Ingestion request lifecycle (integration)', () => {
     );
 
     expect(response.status).toHaveBeenCalledWith(200);
+    expect(customWorkflowsService.transitionTask).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ userId: 11 }),
+      'org_1',
+      expect.objectContaining({ id: 21 }),
+      3,
+    );
     expect(result).toEqual({
       status: 'deduped',
       taskId: 21,

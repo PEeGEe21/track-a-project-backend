@@ -16,6 +16,7 @@ export type TaskCaptureSource = (typeof TASK_CAPTURE_SOURCES)[number];
 export type CapturedTranscriptEntry = {
   text: string;
   startTime?: string;
+  speakerName?: string;
 };
 
 @Entity('task_captures')
@@ -67,6 +68,10 @@ export class TaskCapture {
 
   @Column({ type: 'json', nullable: true, select: false })
   transcript_entries: CapturedTranscriptEntry[] | null;
+
+  // NULL denotes a legacy capture whose drafts were generated during import.
+  @Column({ type: 'json', nullable: true, select: false })
+  completed_transcript_parts: number[] | null;
 
   @CreateDateColumn({ type: 'datetime', precision: 6 })
   created_at: Date;

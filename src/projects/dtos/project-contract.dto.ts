@@ -22,6 +22,12 @@ export class ProjectContractDto {
   @ApiPropertyOptional({ format: 'date-time', nullable: true })
   due_date?: string | null;
 
+  @ApiPropertyOptional({ description: 'Task count in the project cards view.' })
+  taskCount?: number;
+
+  @ApiPropertyOptional({ description: 'Resource count in the project cards view.' })
+  resourceCount?: number;
+
   @ApiProperty({ format: 'uuid' })
   organization_id: string;
 

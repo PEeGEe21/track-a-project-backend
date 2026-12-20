@@ -4,6 +4,7 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -297,24 +298,15 @@ export class NotesService {
     }
   }
 
-  async findNote(id: number, organizationId: string): Promise<any> {
-    try {
-      const note = await this.noteRepository.findOne({
-        where: { id: id, organization_id: organizationId },
-      });
-
-      if (!note) {
-        // throw new HttpException('Status doesnt exist', HttpStatus.INTERNAL_SERVER_ERROR);
-        return { error: 'error', message: 'Note not found' }; // Or throw a NotFoundException
-      }
-      return { success: 'success', note: note };
-    } catch (err) {
-      console.error('Error deleting Note:', err);
-      throw new HttpException(
-        'Error deleting Note',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
+  async findNote(id: number, organizationId: string, userId: number) {
+    if (!organizationId || !userId) throw new NotFoundException('Note not found');
+    const note = await this.noteRepository.findOneBy({
+      id,
+      organization_id: organizationId,
+      user: { id: userId },
+    });
+    if (!note) throw new NotFoundException('Note not found');
+    return { success: 'success', note };
   }
 
   async deleteNote(

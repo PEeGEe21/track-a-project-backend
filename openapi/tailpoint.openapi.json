@@ -1385,6 +1385,17 @@
             }
           },
           {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "cards"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "name": "x-organization-id",
             "required": true,
             "in": "header",
@@ -1843,6 +1854,17 @@
             "required": true,
             "in": "header",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "summary"
+              ],
               "type": "string"
             }
           }
@@ -2947,6 +2969,17 @@
             "required": true,
             "in": "header",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "summary"
+              ],
               "type": "string"
             }
           }
@@ -9964,6 +9997,86 @@
         ],
         "responses": {
           "200": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/ai/projects/{projectId}/meeting-transcripts/{captureId}/note": {
+      "post": {
+        "operationId": "Ai_saveMeetingTranscriptNote",
+        "parameters": [
+          {
+            "name": "x-organization-id",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "captureId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/ai/projects/{projectId}/meeting-transcripts/{captureId}/parts/{part}/task-drafts": {
+      "post": {
+        "operationId": "Ai_generateMeetingDraftPart",
+        "parameters": [
+          {
+            "name": "x-organization-id",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "captureId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "part",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
             "description": ""
           }
         }
@@ -20176,6 +20289,14 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "taskCount": {
+            "type": "number",
+            "description": "Task count in the project cards view."
+          },
+          "resourceCount": {
+            "type": "number",
+            "description": "Resource count in the project cards view."
           },
           "organization_id": {
             "type": "string",

@@ -26,6 +26,13 @@ describe('NotesService lifecycle controls', () => {
     };
     const notes: any = {
       findOne: jest.fn().mockResolvedValue(note),
+      findOneBy: jest.fn(async ({ id, organization_id, user: owner }) =>
+        id === note.id &&
+        organization_id === note.organization_id &&
+        owner.id === note.user.id
+          ? note
+          : null,
+      ),
       save: jest.fn(async (value) => value),
       delete: jest.fn(),
     };
@@ -47,6 +54,19 @@ describe('NotesService lifecycle controls', () => {
     );
     return { service, note, notes, storage, lifecycle };
   }
+
+  it('returns a note only to its owner in the same workspace', async () => {
+    const { service, note } = setup();
+    await expect(
+      service.findNote(3, organizationId, user.userId),
+    ).resolves.toEqual({ success: 'success', note });
+    await expect(service.findNote(3, organizationId, 8)).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(
+      service.findNote(3, 'another-org', user.userId),
+    ).rejects.toMatchObject({ status: 404 });
+  });
 
   it('requires affirmative consent before audio upload', async () => {
     const { service, storage } = setup({ audio_path: null });
